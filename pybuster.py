@@ -6,6 +6,9 @@ def check_url(url):
     response = requests.get(url)
     if response.status_code == 200:
         print(f"[{response.status_code}] {url}")
+        # Hand it back so the next level can search inside it
+        return url
+    return None
 
 def main():
 
@@ -17,18 +20,25 @@ def main():
     parser = argparse.ArgumentParser(description="pybuster - directory brute forcer")
     parser.add_argument("url", help="Target URL")
     parser.add_argument("-w", "--wordlist", help="Path to wordlist", default="wordlist.txt")
-    parser.add_argument("-d", "--depth", help="Depth of recursion", default=1)
+    parser.add_argument("-d", "--depth", type=int, default=1,
+                        help="Depth of recursion")
     args = parser.parse_args()
 
     with open(args.wordlist, "r") as f:
         words = [line.strip() for line in f]
 
-    base_url = args.url
-    urls = append_wordlist(base_url, words)
-
+    # Each round searches inside the pages the last round found
+    to_scan=[args.url]
     with ThreadPoolExecutor(max_workers=10) as pool:
-        # list() reads every result, so a crash in a thread shows up
-        list(pool.map(check_url, urls))
+        for _ in range(args.depth):
+            urls=[]
+            for base in to_scan:
+                urls+= append_wordlist(base, words)
+            # list() reads every result, so thread crashes
+
+            results=list(pool.map(check_url, urls))
+            to_scan= [url for url in results if url]
+        
 def append_wordlist(url: str, wordlist: list[str]) -> list[str]:
     return [f"{url}/{word}" for word in wordlist]
 
