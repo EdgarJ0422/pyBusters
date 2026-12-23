@@ -1,0 +1,6 @@
+# Rebuilt on each macine, so never commit it
+/venv/
+__pycache__/
+
+# Personal editor settings
+.vscode/
