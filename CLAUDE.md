@@ -15,9 +15,8 @@ own infrastructure, CTF boxes, or engagements they're cleared for).
 ## Environment
 
 - Python 3.12, with a local virtualenv at `venv/`.
-- Dependencies (installed in `venv`, no `requirements.txt` present yet): `requests`,
-  `beautifulsoup4`, plus their transitive deps (`urllib3`, `idna`, `certifi`,
-  `charset_normalizer`, `soupsieve`).
+- Dependencies are in `requirements.txt` (only `requests`; pip pulls in the rest). Set up with
+  `python3 -m venv venv`, then `venv/bin/pip install -r requirements.txt`.
 
 Run commands with the venv's interpreter, e.g.:
 
@@ -33,23 +32,39 @@ There is no build step, test suite, or linter configured in this repo.
 venv/bin/python pybuster.py <url> [-w WORDLIST] [-d DEPTH]
 ```
 
-- `url` — target base URL (required).
-- `-w/--wordlist` — path to newline-delimited wordlist (default: `wordlist.txt`, 55 common
+- `url`: target base URL (required, including `http://` or `https://`). A trailing slash is trimmed.
+- `-w/--wordlist`: path to newline-delimited wordlist (default: `wordlist.txt`, 56 common
   paths like `admin`, `login`, `dashboard`).
-- `-d/--depth` — recursion depth (default: `1`, meaning no recursion).
+- `-d/--depth`: how many levels to search (default: `1`, meaning no recursion).
 
 ## Architecture notes
 
-`pybuster.py` is small (~40 lines) but has a couple of load-bearing quirks worth knowing before
-changing it:
+`pybuster.py` is one small script (about 55 lines):
 
-- `append_wordlist(url, wordlist)` builds the full list of `<url>/<word>` request targets up
-  front; `main()` then hands that flat list to a `ThreadPoolExecutor`.
-- `check_url(url, words, depth)` is the per-request worker. Note it takes `words` and `depth` as
-  parameters but `main()` currently calls `pool.map(check_url, urls)` with only the single `urls`
-  iterable — the `words`/`depth` args are not actually threaded through via `pool.map` in the
-  current code. If you touch threading or recursion, verify the call signature between
-  `check_url` and `pool.map(...)` actually lines up.
-- Recursion (`depth`) as written re-requests the *same* URL rather than descending into a
-  discovered directory — confirm intended recursion semantics (e.g., recursing into
-  `<url>/<word>/<word2>`) before assuming the existing logic is correct.
+- `check_url(url)` is the per-request worker. It returns the URL on HTTP 200 and `None` otherwise.
+  Requests time out after 5 seconds; any `requests.RequestException` prints an `[error]` line and
+  the scan continues.
+- `main()` searches one level at a time (breadth-first). Each round builds every `<base>/<word>`
+  URL with `append_wordlist`, runs them through one shared pool of 10 threads, and uses the URLs
+  that were found as the bases for the next round.
+- Keep the `list(...)` around `pool.map(...)`. Exceptions raised in a thread only surface when the
+  results are read; without it, an early version sent no requests and exited 0 with no output.
+
+Known limits:
+
+- Only HTTP 200 counts as found, so pages that exist but are blocked (403) are not reported.
+- A site that answers 200 for every path makes every word look found, and `--depth` then
+  multiplies the requests at each level.
+
+## Testing by hand
+
+Test only against a local server:
+
+```bash
+mkdir -p ~/pbtest/admin/login
+python3 -m http.server 8765 --bind 127.0.0.1 --directory ~/pbtest
+venv/bin/python pybuster.py http://127.0.0.1:8765 -d 2
+```
+
+Expected: `/admin` and `/admin/login`. The server keeps running, so use a second terminal for the
+last command.
