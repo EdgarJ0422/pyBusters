@@ -2,12 +2,10 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 import argparse
 
-def check_url(url, words, depth):
+def check_url(url):
     response = requests.get(url)
     if response.status_code == 200:
         print(f"[{response.status_code}] {url}")
-        if depth > 1:
-            check_url(url, words, depth-1)
 
 def main():
 
@@ -29,8 +27,8 @@ def main():
     urls = append_wordlist(base_url, words)
 
     with ThreadPoolExecutor(max_workers=10) as pool:
-        pool.map(check_url, urls)
-
+        # list() reads every result, so a crash in a thread shows up
+        list(pool.map(check_url, urls))
 def append_wordlist(url: str, wordlist: list[str]) -> list[str]:
     return [f"{url}/{word}" for word in wordlist]
 
